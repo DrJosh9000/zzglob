@@ -11,6 +11,7 @@ var defaultParseConfig = parseConfig{
 	allowDoubleStar:  true,
 	allowAlternation: true,
 	allowCharClass:   true,
+	enableExtGlob:    false,
 	swapSlashes:      filepath.Separator != '/',
 	expandTilde:      true,
 }
@@ -22,6 +23,7 @@ type parseConfig struct {
 	allowDoubleStar  bool
 	allowAlternation bool
 	allowCharClass   bool
+	enableExtGlob    bool
 	swapSlashes      bool
 	expandTilde      bool
 }
@@ -80,6 +82,34 @@ func AllowAlternation(enable bool) ParseOption {
 func AllowCharClass(enable bool) ParseOption {
 	return func(o *parseConfig) {
 		o.allowCharClass = enable
+	}
+}
+
+// EnableExtGlob changes how ?(...), *(...), +(...), @(...) and !(...) are
+// parsed. If enabled, they are treated as Bash "extglob" patterns:
+//
+//   - ?(a|b) matches zero or one occurrence of either a or b;
+//   - *(a|b) matches zero or more occurrences of either a or b;
+//   - +(a|b) matches one or more occurrences of either a or b;
+//   - @(a|b) matches exactly one occurrence of either a or b;
+//   - !(a|b) matches anything (within a single path segment) other than a or b.
+//
+// See https://www.gnu.org/software/bash/manual/html_node/Pattern-Matching.html
+//
+// If disabled, ?, *, +, @, !, | and ) have their usual meanings (either an
+// operator in their own right, or a literal). Note that enabling this option
+// therefore makes ( unusable as the final character of a pattern segment
+// preceded by ?, *, +, @ or !, unless escaped (e.g. \+( ).
+//
+// Because negation requires converting part of the pattern into a
+// deterministic automaton, !(...) never matches the path separator, and ** is
+// equivalent to * within !(...). A literal path separator within !(...) is an
+// error.
+//
+// Disabled by default.
+func EnableExtGlob(enable bool) ParseOption {
+	return func(o *parseConfig) {
+		o.enableExtGlob = enable
 	}
 }
 

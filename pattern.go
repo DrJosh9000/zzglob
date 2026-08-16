@@ -176,16 +176,22 @@ func reduce(initial *state) {
 		for i := range s.Out {
 			e := &s.Out[i]
 
-			// These optimisations only apply if the destination state is valid
-			// and has out-degree 1.
+			// These optimisations bypass the destination state, so they only
+			// apply if that state is valid, has out-degree 1, and isn't
+			// accepting (bypassing an accepting state would change which
+			// inputs the machine accepts).
 			for {
+				if e.State == nil || len(e.State.Out) != 1 || e.State.Accept {
+					break
+				}
+
 				// If e has nil Expr, then replace both the expression and
 				// target of e with the next edge:
 				//
 				// s --e(<nil>)--> s' --e'--> s''
 				//   becomes
 				// s --e'--> s''
-				if e.State != nil && len(e.State.Out) == 1 && e.Expr == nil {
+				if e.Expr == nil {
 					*e = e.State.Out[0]
 					continue
 				}
@@ -196,7 +202,7 @@ func reduce(initial *state) {
 				// s --e--> s' --e'(<nil>)--> s''
 				//   becomes
 				// s --e--> s''
-				if e.State != nil && len(e.State.Out) == 1 && e.State.Out[0].Expr == nil {
+				if e.State.Out[0].Expr == nil {
 					e.State = e.State.Out[0].State
 					continue
 				}

@@ -37,6 +37,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 
@@ -44,14 +45,18 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintf(os.Stderr, "Usage: %s pattern\n", os.Args[0])
+	extglob := flag.Bool("extglob", false, "If enabled, the Bash extglob operators ?() *() +() @() and !() are parsed")
+	flag.Parse()
+
+	if flag.NArg() != 1 {
+		fmt.Fprintf(os.Stderr, "Usage: %s [-extglob] pattern\n", os.Args[0])
 		os.Exit(1)
 	}
+	pattern := flag.Arg(0)
 
-	p, err := zzglob.Parse(os.Args[1])
+	p, err := zzglob.Parse(pattern, zzglob.EnableExtGlob(*extglob))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Couldn't parse pattern %q: %v\n", os.Args[1], err)
+		fmt.Fprintf(os.Stderr, "Couldn't parse pattern %q: %v\n", pattern, err)
 		os.Exit(1)
 	}
 
