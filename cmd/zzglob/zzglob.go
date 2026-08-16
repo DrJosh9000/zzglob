@@ -27,9 +27,12 @@ func main() {
 	excludePattern := flag.String("exclude", "", "Glob pattern for matching files or directories to exclude")
 	listing := flag.Bool("l", false, "If enabled, extra file information is printed for each match")
 	enableTrace := flag.Bool("trace", false, "If enabled, tracing information is logged to stderr")
+	extglob := flag.Bool("extglob", false, "If enabled, the Bash extglob operators ?() *() +() @() and !() are parsed")
 	flag.Parse()
 
-	incl, err := zzglob.Parse(*includePattern)
+	parseOpts := []zzglob.ParseOption{zzglob.EnableExtGlob(*extglob)}
+
+	incl, err := zzglob.Parse(*includePattern, parseOpts...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Couldn't parse pattern %q: %v\n", *includePattern, err)
 		os.Exit(1)
@@ -44,7 +47,7 @@ func main() {
 	}
 	var excl *zzglob.Pattern
 	if *excludePattern != "" {
-		ep, err := zzglob.Parse(*excludePattern)
+		ep, err := zzglob.Parse(*excludePattern, parseOpts...)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Couldn't parse exclude pattern %q: %v\n", *excludePattern, err)
 			os.Exit(1)

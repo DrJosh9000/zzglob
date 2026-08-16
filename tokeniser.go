@@ -13,15 +13,22 @@ type tokens []token
 
 // Special tokens.
 const (
-	tokenStar         token = -'*' // *
-	tokenQuestion     token = -'?' // ?
-	tokenOpenBrace    token = -'{' // {
-	tokenCloseBrace   token = -'}' // }
-	tokenOpenBracket  token = -'[' // [
-	tokenCloseBracket token = -']' // ]
-	tokenComma        token = -',' // ,
-	tokenDoubleStar   token = -128 // **
-	tokenBracketCaret token = -129 // [^
+	tokenStar          token = -'*' // *
+	tokenQuestion      token = -'?' // ?
+	tokenOpenBrace     token = -'{' // {  (alternation)
+	tokenCloseBrace    token = -'}' // }  (alternation)
+	tokenOpenBracket   token = -'[' // [  (char class)
+	tokenCloseBracket  token = -']' // ]  (char class)
+	tokenComma         token = -',' // ,  (alternation)
+	tokenPipe          token = -'|' // |  (extglob)
+	tokenCloseParen    token = -')' // )  (extglob)
+	tokenDoubleStar    token = -128 // **
+	tokenBracketCaret  token = -129 // [^ (negated char class)
+	tokenQuestionParen token = -130 // ?( (extglob)
+	tokenPlusParen     token = -131 // +( (extglob)
+	tokenStarParen     token = -132 // *( (extglob)
+	tokenAtParen       token = -133 // @( (extglob)
+	tokenBangParen     token = -134 // !( (extglob)
 )
 
 func (t token) String() string {
@@ -40,12 +47,43 @@ func (t token) String() string {
 		return "]"
 	case tokenComma:
 		return ","
+	case tokenPipe:
+		return "|"
+	case tokenCloseParen:
+		return ")"
 	case tokenDoubleStar:
 		return "**"
 	case tokenBracketCaret:
 		return "[^"
+	case tokenQuestionParen:
+		return "?("
+	case tokenPlusParen:
+		return "+("
+	case tokenStarParen:
+		return "*("
+	case tokenAtParen:
+		return "@("
+	case tokenBangParen:
+		return "!("
 	}
 	return string(rune(t))
+}
+
+// literalRune returns the rune the token matches, and whether it is a literal.
+// tokenPipe and tokenCloseParen count as literals, because they are only
+// special within an extglob, which can only be entered through one of the
+// extglob opening tokens.
+func (t token) literalRune() (rune, bool) {
+	if t >= 0 {
+		return rune(t), true
+	}
+	switch t {
+	case tokenPipe:
+		return '|', true
+	case tokenCloseParen:
+		return ')', true
+	}
+	return 0, false
 }
 
 func tokenise(p string, cfg *parseConfig) *tokens {
@@ -77,10 +115,14 @@ func tokenise(p string, cfg *parseConfig) *tokens {
 		// Possible double-rune token?
 		switch prev {
 		case '*':
-			// Could be * or ** depending on options
+			// Could be *, ** or *( depending on options
 			prev = 0
-			if c == '*' && cfg.allowDoubleStar {
+			if c == '*' && cfg.allowStar && cfg.allowDoubleStar {
 				tks = append(tks, tokenDoubleStar)
+				continue
+			}
+			if c == '(' && cfg.enableExtGlob {
+				tks = append(tks, tokenStarParen)
 				continue
 			}
 
@@ -92,6 +134,42 @@ func tokenise(p string, cfg *parseConfig) *tokens {
 			} else {
 				tks = append(tks, token('*'))
 			}
+
+		case '?':
+			// Could be ? or ?( - the latter only with extglob enabled, which is
+			// the only reason prev is ever ?.
+			prev = 0
+			if c == '(' {
+				tks = append(tks, tokenQuestionParen)
+				continue
+			}
+
+			// Emit ?, then process c normally.
+			if cfg.allowQuestion {
+				tks = append(tks, tokenQuestion)
+			} else {
+				tks = append(tks, token('?'))
+			}
+
+		case '+', '@', '!':
+			// These are only ever special as +(, @( and !(, which requires
+			// extglob to be enabled (the only reason prev is ever one of these).
+			p := prev
+			prev = 0
+			if c == '(' {
+				switch p {
+				case '+':
+					tks = append(tks, tokenPlusParen)
+				case '@':
+					tks = append(tks, tokenAtParen)
+				case '!':
+					tks = append(tks, tokenBangParen)
+				}
+				continue
+			}
+
+			// Emit the literal, then process c normally.
+			tks = append(tks, token(p))
 
 		case '[':
 			prev = 0
@@ -135,10 +213,10 @@ func tokenise(p string, cfg *parseConfig) *tokens {
 
 		switch c {
 		case '*': // note prev != '*'
-			// It could be a * or ** depending on options.
+			// It could be a *, ** or *( depending on options.
 			switch {
-			case cfg.allowStar && cfg.allowDoubleStar:
-				// It could be **
+			case (cfg.allowStar && cfg.allowDoubleStar) || cfg.enableExtGlob:
+				// It could be ** or *(
 				prev = '*'
 
 			case cfg.allowStar:
@@ -172,6 +250,11 @@ func tokenise(p string, cfg *parseConfig) *tokens {
 			}
 
 		case '?':
+			if cfg.enableExtGlob {
+				// It could be ? or ?(
+				prev = '?'
+				break
+			}
 			if cfg.allowQuestion {
 				tks = append(tks, tokenQuestion)
 			} else {
@@ -196,6 +279,30 @@ func tokenise(p string, cfg *parseConfig) *tokens {
 				tks = append(tks, token(c))
 			}
 
+		case '+', '@', '!':
+			// These could begin +(, @( or !( if extglob is enabled.
+			if cfg.enableExtGlob {
+				prev = c
+			} else {
+				tks = append(tks, token(c))
+			}
+
+		case '|':
+			// | separates the alternatives within an extglob.
+			if cfg.enableExtGlob {
+				tks = append(tks, tokenPipe)
+			} else {
+				tks = append(tks, token('|'))
+			}
+
+		case ')':
+			// ) terminates an extglob.
+			if cfg.enableExtGlob {
+				tks = append(tks, tokenCloseParen)
+			} else {
+				tks = append(tks, token(')'))
+			}
+
 		default:
 			// It's a literal.
 			tks = append(tks, token(c))
@@ -211,10 +318,17 @@ func tokenise(p string, cfg *parseConfig) *tokens {
 			tks = append(tks, token('*'))
 		}
 
+	case '?':
+		if cfg.allowQuestion {
+			tks = append(tks, tokenQuestion)
+		} else {
+			tks = append(tks, token('?'))
+		}
+
 	case 0:
 		// Nothing unprocessed
 
-	default: // escapeChar or [
+	default: // escapeChar, [, +, @ or !
 		tks = append(tks, token(prev))
 	}
 
@@ -236,10 +350,11 @@ func (r tokens) allLiteral() string {
 	b := strings.Builder{}
 	b.Grow(len(r))
 	for _, t := range r {
-		if t < 0 {
+		c, ok := t.literalRune()
+		if !ok {
 			return ""
 		}
-		b.WriteRune(rune(t))
+		b.WriteRune(c)
 	}
 	return b.String()
 }

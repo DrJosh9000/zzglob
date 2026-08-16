@@ -10,6 +10,8 @@ A better glob library for Go
 * <abbr title="Done">✅</abbr> Glob in a deterministic order, like `fs.WalkDir`.
 * <abbr title="Done">✅</abbr> Support the classics like `?` and `*`, and also
   modern conveniences like `**`, `{x,y,z}`, `[abc]`, and `[^abc]`.
+* <abbr title="Done">✅</abbr> Optionally support the Bash `extglob` operators
+  `?()`, `*()`, `+()`, `@()` and `!()`, including negation.
 * <abbr title="Done">✅</abbr> Expand `~` to the current user's homedir.
 * <abbr title="Done">✅</abbr> Optionally traverse directory symlinks.
 * <abbr title="Done">✅</abbr> Avoid walking directories unnecessarily -
@@ -57,6 +59,25 @@ go run ./cmd/zzdot '[abcd]{*g,h*,i/j}/**/k' | dot -Tsvg > example.svg
 * `[abc]` - matches a single character (`a` or `b` or `c`). `[]` is a shorter
   way to write a match for a single character than `{}`.
 * `~` - is expanded to be current user's home directory.
+
+With `EnableExtGlob(true)`, the Bash
+[extglob](https://www.gnu.org/software/bash/manual/html_node/Pattern-Matching.html)
+operators are also available. Each takes a `|`-separated list of subpatterns:
+
+* `?(a|b)` - matches zero or one occurrence of `a` or `b`.
+* `*(a|b)` - matches zero or more occurrences of `a` or `b`.
+* `+(a|b)` - matches one or more occurrences of `a` or `b`.
+* `@(a|b)` - matches exactly one occurrence of `a` or `b`.
+* `!(a|b)` - matches anything *other than* `a` or `b`, e.g. `!(*.go)` matches
+  every name that doesn't end in `.go`. Like `*` and `?`, it never matches the
+  path separator, so it always matches within a single path segment (and a
+  literal `/` within `!(...)` is an error). Negation requires converting that
+  part of the pattern into a deterministic automaton, so very intricate
+  negations are rejected with an error rather than consuming all your memory.
+
+These are disabled by default, since enabling them changes the meaning of `(`
+following `?`, `*`, `+`, `@` or `!` (escape the leading operator - e.g. `\@(` -
+to match it literally).
 
 Each syntax element can be enabled or disabled individually when calling
 `Parse`, and the meaning of forward slash and backslash can be swapped

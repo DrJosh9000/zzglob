@@ -130,13 +130,14 @@ func findRoot(tks *tokens) string {
 	var root []rune
 	lastSlash := -1
 	for i, t := range *tks {
-		if t < 0 {
+		c, ok := t.literalRune()
+		if !ok {
 			break
 		}
-		if t == '/' {
+		if c == '/' {
 			lastSlash = i
 		}
-		root = append(root, rune(t))
+		root = append(root, c)
 	}
 	if lastSlash < 0 {
 		// No slash, no root.
